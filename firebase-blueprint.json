@@ -1,0 +1,419 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant organization workspace configuration and SaaS subscription tier metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "planTier": { "type": "string", "enum": ["private", "growth", "enterprise"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sampleDataLoaded": { "type": "boolean" },
+        "whatsappDisplayNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "planTier", "ownerUid", "sampleDataLoaded", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Internal organization employee with RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "manager", "team_member"] },
+        "title": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "CRM client profile accessible to internal staff and scoped to the matching client's verified email in the External Client Portal.",
+      "type": "object",
+      "properties": {
+        "clientCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "portalEmail": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "whatsappOptIn": { "type": "boolean" },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "designation": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Enterprise", "Mid-Market", "Agency Partner", "Retainer", "Prospect", "VIP"] },
+        "assignedManagerUid": { "type": "string", "maxLength": 128 },
+        "assignedManagerName": { "type": "string", "maxLength": 120 },
+        "assignedManagerEmail": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "inquiry", "follow_up", "at_risk", "inactive"] },
+        "portalEnabled": { "type": "boolean" },
+        "tags": { "type": "array", "description": "Bounded array of up to 10 tags" },
+        "lastInteractionAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientCode",
+        "fullName",
+        "email",
+        "companyName",
+        "category",
+        "status",
+        "portalEnabled",
+        "whatsappOptIn",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClientNote": {
+      "title": "ClientNote",
+      "description": "Strictly internal-only employee notes about a client; never exposed to the External Client Portal.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "authorUid", "authorName", "content", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Unified inbox conversation spanning Gmail, WhatsApp Business, or Client Portal requests.",
+      "type": "object",
+      "properties": {
+        "channel": { "type": "string", "enum": ["gmail", "whatsapp", "portal"] },
+        "externalThreadId": { "type": "string", "maxLength": 180 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "companyName": { "type": "string", "maxLength": 140 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "preview": { "type": "string", "maxLength": 600 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["open", "waiting_client", "waiting_team", "follow_up", "archived"] },
+        "unread": { "type": "boolean" },
+        "important": { "type": "boolean" },
+        "pendingAction": { "type": "string", "maxLength": 240 },
+        "aiCategory": { "type": "string", "maxLength": 80 },
+        "aiIntent": { "type": "string", "maxLength": 300 },
+        "aiSuggestedNextStep": { "type": "string", "maxLength": 360 },
+        "sharedWithClient": { "type": "boolean" },
+        "lastInteractionAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "channel",
+        "clientName",
+        "subject",
+        "priority",
+        "status",
+        "unread",
+        "important",
+        "sharedWithClient",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "Individual email, WhatsApp, or portal message inside a conversation thread.",
+      "type": "object",
+      "properties": {
+        "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "senderAddress": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "channel": { "type": "string", "enum": ["gmail", "whatsapp", "portal"] },
+        "deliveryStatus": { "type": "string", "enum": ["received", "sent", "delivered", "read", "failed", "draft"] },
+        "sharedWithClient": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["direction", "senderName", "body", "channel", "deliveryStatus", "sharedWithClient", "authorUid", "createdAt"]
+    },
+    "ConversationNote": {
+      "title": "ConversationNote",
+      "description": "Internal-only employee discussion note attached to a conversation thread.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "authorUid", "authorName", "content", "createdAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Client meeting synced with Google Calendar containing agenda, Meet link, and client-approved summary.",
+      "type": "object",
+      "properties": {
+        "googleEventId": { "type": "string", "maxLength": 180 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "startAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "endAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "meetLink": { "type": "string", "maxLength": 400 },
+        "agenda": { "type": "string", "maxLength": 3000 },
+        "attendees": { "type": "array", "description": "Up to 20 attendee email addresses" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "prepRequired": { "type": "boolean" },
+        "clientSafeSummary": { "type": "string", "maxLength": 4000 },
+        "summaryApprovedForClient": { "type": "boolean" },
+        "keyDecisions": { "type": "array", "description": "Up to 15 key meeting decisions" },
+        "sharedWithClient": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientName",
+        "title",
+        "startAt",
+        "endAt",
+        "status",
+        "prepRequired",
+        "summaryApprovedForClient",
+        "sharedWithClient",
+        "ownerUid",
+        "attendees",
+        "keyDecisions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MeetingInternalNote": {
+      "title": "MeetingInternalNote",
+      "description": "Strictly internal meeting raw notes, transcript, and unapproved AI summary.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rawNotes": { "type": "string", "maxLength": 10000 },
+        "internalSummary": { "type": "string", "maxLength": 4000 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["meetingId", "rawNotes", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Action item, follow-up, deliverable, or approval task linked to clients, meetings, or conversations.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 140 },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "sourceType": { "type": "string", "enum": ["manual", "meeting", "conversation", "workflow", "client_request"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "assigneeUid": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "awaiting_approval", "completed"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "approvalStatus": { "type": "string", "enum": ["none", "pending", "approved", "changes_requested"] },
+        "sharedWithClient": { "type": "boolean" },
+        "milestoneProgress": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "sourceType",
+        "createdByUid",
+        "status",
+        "priority",
+        "approvalStatus",
+        "sharedWithClient",
+        "milestoneProgress",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Campaign or client document linked to Google Drive with client-approval and missing-file tracking.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "campaignFolder": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "driveFileId": { "type": "string", "maxLength": 180 },
+        "driveWebViewLink": { "type": "string", "maxLength": 500 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 140 },
+        "clientEmail": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["uploaded", "awaiting_client_approval", "approved", "missing_requested"] },
+        "sharedWithClient": { "type": "boolean" },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "campaignFolder",
+        "status",
+        "sharedWithClient",
+        "uploadedByUid",
+        "uploadedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkflowRule": {
+      "title": "WorkflowRule",
+      "description": "Automated business workflow rule with explicit human approval guardrails.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "triggerType": { "type": "string", "enum": ["new_inquiry", "urgent_message", "meeting_completed", "document_requested", "task_overdue"] },
+        "conditionSummary": { "type": "string", "maxLength": 300 },
+        "actionType": { "type": "string", "enum": ["classify_and_route", "create_followup_task", "draft_reply_for_approval", "auto_send_low_risk_ack", "notify_manager"] },
+        "requiresHumanApproval": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "triggerType",
+        "actionType",
+        "requiresHumanApproval",
+        "enabled",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkflowRun": {
+      "title": "WorkflowRun",
+      "description": "Execution log entry for an automated workflow rule.",
+      "type": "object",
+      "properties": {
+        "workflowId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workflowName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "targetClientName": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["active", "completed", "failed", "pending_approval"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workflowId", "workflowName", "status", "summary", "actorUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only organization audit log for Super Admins and Admins.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "resourceType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "resourceType", "details", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Scoped in-app notification for internal staff or external portal clients.",
+      "type": "object",
+      "properties": {
+        "recipientEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "linkView": { "type": "string", "maxLength": 60 },
+        "read": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientEmail", "title", "body", "read", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Tenant organization settings, plan tier, and WhatsApp display metadata."
+    },
+    "/organizations/{orgId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Internal organization employees and RBAC role assignments."
+    },
+    "/organizations/{orgId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "CRM client directory records (excluding confidential internal notes)."
+    },
+    "/organizations/{orgId}/clientNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/ClientNote" },
+      "description": "Strictly internal-only employee notes about clients."
+    },
+    "/organizations/{orgId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Unified Gmail, WhatsApp, and Client Portal conversation records."
+    },
+    "/organizations/{orgId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ConversationMessage" },
+      "description": "Chronological messages inside a conversation thread."
+    },
+    "/organizations/{orgId}/conversationNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/ConversationNote" },
+      "description": "Strictly internal employee notes on inbox conversations."
+    },
+    "/organizations/{orgId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Client meetings synced with Google Calendar and approved client summaries."
+    },
+    "/organizations/{orgId}/meetingInternalNotes/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingInternalNote" },
+      "description": "Strictly internal meeting transcripts and unapproved summaries."
+    },
+    "/organizations/{orgId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Tasks, deadlines, approvals, and client-shared milestones."
+    },
+    "/organizations/{orgId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Campaign folders, Google Drive linked files, and client approval records."
+    },
+    "/organizations/{orgId}/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/WorkflowRule" },
+      "description": "Internal AI workflow automation rules."
+    },
+    "/organizations/{orgId}/workflowRuns/{runId}": {
+      "schema": { "$ref": "#/entities/WorkflowRun" },
+      "description": "Workflow execution logs and pending approval queues."
+    },
+    "/organizations/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only organization audit trail."
+    },
+    "/organizations/{orgId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Recipient-scoped notifications for staff and portal clients."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "WorkFlow AI",
+  "description": "One Workspace. Every Conversation. Every Action. AI-powered client communication, unified Gmail & WhatsApp inbox, Client 360 CRM, meetings, tasks, Drive hub, workflow automation, and external client portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

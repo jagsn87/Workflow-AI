@@ -1,0 +1,870 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers (Denial-of-Wallet Order: Auth -> Static -> Relational)
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // Bootstrapped Super Administrator (verified email match)
+    function isBootstrapSuperAdmin() {
+      return isVerified() && userEmail() == 'jagteshvarcovalience@gmail.com';
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function isOrgMember(orgId) {
+      return isVerified() && (
+        isBootstrapSuperAdmin() ||
+        (exists(memberPath(orgId, request.auth.uid)) && get(memberPath(orgId, request.auth.uid)).data.active == true)
+      );
+    }
+
+    function isOrgRoleIn(orgId, roles) {
+      return isVerified() && (
+        isBootstrapSuperAdmin() ||
+        (
+          exists(memberPath(orgId, request.auth.uid)) &&
+          get(memberPath(orgId, request.auth.uid)).data.active == true &&
+          get(memberPath(orgId, request.auth.uid)).data.role in roles
+        )
+      );
+    }
+
+    function isSuperAdmin(orgId) {
+      return isOrgRoleIn(orgId, ['super_admin']);
+    }
+
+    function isAdminOrAbove(orgId) {
+      return isOrgRoleIn(orgId, ['super_admin', 'admin']);
+    }
+
+    function isManagerOrAbove(orgId) {
+      return isOrgRoleIn(orgId, ['super_admin', 'admin', 'manager']);
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['name', 'planTier', 'ownerUid', 'sampleDataLoaded', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'tagline', 'planTier', 'ownerUid', 'sampleDataLoaded', 'whatsappDisplayNumber', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.name, 120) &&
+        (!('tagline' in data) || isOptStr(data.tagline, 180)) &&
+        data.planTier in ['private', 'growth', 'enterprise'] &&
+        isValidId(data.ownerUid) &&
+        data.sampleDataLoaded is bool &&
+        (!('whatsappDisplayNumber' in data) || isOptStr(data.whatsappDisplayNumber, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'title', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyStr(data.email, 200) &&
+        isNonEmptyStr(data.displayName, 120) &&
+        data.role in ['super_admin', 'admin', 'manager', 'team_member'] &&
+        (!('title' in data) || isOptStr(data.title, 100)) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll([
+          'clientCode', 'fullName', 'email', 'companyName', 'category',
+          'status', 'portalEnabled', 'whatsappOptIn', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clientCode', 'fullName', 'email', 'portalEmail', 'phone', 'whatsappNumber',
+          'whatsappOptIn', 'companyName', 'designation', 'category', 'assignedManagerUid',
+          'assignedManagerName', 'assignedManagerEmail', 'status', 'portalEnabled',
+          'tags', 'lastInteractionAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.clientCode, 40) &&
+        isNonEmptyStr(data.fullName, 120) &&
+        isNonEmptyStr(data.email, 200) &&
+        (!('portalEmail' in data) || isOptStr(data.portalEmail, 200)) &&
+        (!('phone' in data) || isOptStr(data.phone, 40)) &&
+        (!('whatsappNumber' in data) || isOptStr(data.whatsappNumber, 40)) &&
+        data.whatsappOptIn is bool &&
+        isNonEmptyStr(data.companyName, 140) &&
+        (!('designation' in data) || isOptStr(data.designation, 100)) &&
+        data.category in ['Enterprise', 'Mid-Market', 'Agency Partner', 'Retainer', 'Prospect', 'VIP'] &&
+        (!('assignedManagerUid' in data) || isOptStr(data.assignedManagerUid, 128)) &&
+        (!('assignedManagerName' in data) || isOptStr(data.assignedManagerName, 120)) &&
+        (!('assignedManagerEmail' in data) || isOptStr(data.assignedManagerEmail, 200)) &&
+        data.status in ['active', 'inquiry', 'follow_up', 'at_risk', 'inactive'] &&
+        data.portalEnabled is bool &&
+        isBoundedStringList(data.tags, 10) &&
+        (!('lastInteractionAt' in data) || isOptStr(data.lastInteractionAt, 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClientNote(data) {
+      return data.keys().hasAll(['clientId', 'authorUid', 'authorName', 'content', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientId', 'authorUid', 'authorName', 'content', 'createdAt', 'updatedAt']) &&
+        isValidId(data.clientId) &&
+        isValidId(data.authorUid) &&
+        isNonEmptyStr(data.authorName, 120) &&
+        isNonEmptyStr(data.content, 4000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll([
+          'channel', 'clientName', 'subject', 'priority', 'status',
+          'unread', 'important', 'sharedWithClient', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'channel', 'externalThreadId', 'clientId', 'clientName', 'clientEmail',
+          'companyName', 'subject', 'preview', 'assignedToUid', 'assignedToName',
+          'priority', 'status', 'unread', 'important', 'pendingAction',
+          'aiCategory', 'aiIntent', 'aiSuggestedNextStep', 'sharedWithClient',
+          'lastInteractionAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.channel in ['gmail', 'whatsapp', 'portal'] &&
+        (!('externalThreadId' in data) || isOptStr(data.externalThreadId, 180)) &&
+        (!('clientId' in data) || isOptStr(data.clientId, 128)) &&
+        isNonEmptyStr(data.clientName, 140) &&
+        (!('clientEmail' in data) || isOptStr(data.clientEmail, 200)) &&
+        (!('companyName' in data) || isOptStr(data.companyName, 140)) &&
+        isNonEmptyStr(data.subject, 260) &&
+        (!('preview' in data) || isOptStr(data.preview, 600)) &&
+        (!('assignedToUid' in data) || isOptStr(data.assignedToUid, 128)) &&
+        (!('assignedToName' in data) || isOptStr(data.assignedToName, 120)) &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.status in ['open', 'waiting_client', 'waiting_team', 'follow_up', 'archived'] &&
+        data.unread is bool &&
+        data.important is bool &&
+        (!('pendingAction' in data) || isOptStr(data.pendingAction, 240)) &&
+        (!('aiCategory' in data) || isOptStr(data.aiCategory, 80)) &&
+        (!('aiIntent' in data) || isOptStr(data.aiIntent, 300)) &&
+        (!('aiSuggestedNextStep' in data) || isOptStr(data.aiSuggestedNextStep, 360)) &&
+        data.sharedWithClient is bool &&
+        (!('lastInteractionAt' in data) || isOptStr(data.lastInteractionAt, 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversationMessage(data) {
+      return data.keys().hasAll([
+          'direction', 'senderName', 'body', 'channel', 'deliveryStatus',
+          'sharedWithClient', 'authorUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'direction', 'senderName', 'senderAddress', 'body', 'channel',
+          'deliveryStatus', 'sharedWithClient', 'authorUid', 'createdAt'
+        ]) &&
+        data.direction in ['inbound', 'outbound'] &&
+        isNonEmptyStr(data.senderName, 140) &&
+        (!('senderAddress' in data) || isOptStr(data.senderAddress, 200)) &&
+        isNonEmptyStr(data.body, 8000) &&
+        data.channel in ['gmail', 'whatsapp', 'portal'] &&
+        data.deliveryStatus in ['received', 'sent', 'delivered', 'read', 'failed', 'draft'] &&
+        data.sharedWithClient is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConversationNote(data) {
+      return data.keys().hasAll(['conversationId', 'authorUid', 'authorName', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['conversationId', 'authorUid', 'authorName', 'content', 'createdAt']) &&
+        isValidId(data.conversationId) &&
+        isValidId(data.authorUid) &&
+        isNonEmptyStr(data.authorName, 120) &&
+        isNonEmptyStr(data.content, 3000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMeeting(data) {
+      return data.keys().hasAll([
+          'clientName', 'title', 'startAt', 'endAt', 'status', 'prepRequired',
+          'summaryApprovedForClient', 'sharedWithClient', 'ownerUid',
+          'attendees', 'keyDecisions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'googleEventId', 'clientId', 'clientName', 'clientEmail', 'title',
+          'startAt', 'endAt', 'meetLink', 'agenda', 'attendees', 'status',
+          'prepRequired', 'clientSafeSummary', 'summaryApprovedForClient',
+          'keyDecisions', 'sharedWithClient', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        (!('googleEventId' in data) || isOptStr(data.googleEventId, 180)) &&
+        (!('clientId' in data) || isOptStr(data.clientId, 128)) &&
+        isNonEmptyStr(data.clientName, 140) &&
+        (!('clientEmail' in data) || isOptStr(data.clientEmail, 200)) &&
+        isNonEmptyStr(data.title, 220) &&
+        isNonEmptyStr(data.startAt, 64) &&
+        isNonEmptyStr(data.endAt, 64) &&
+        (!('meetLink' in data) || isOptStr(data.meetLink, 400)) &&
+        (!('agenda' in data) || isOptStr(data.agenda, 3000)) &&
+        isBoundedStringList(data.attendees, 20) &&
+        data.status in ['scheduled', 'completed', 'cancelled'] &&
+        data.prepRequired is bool &&
+        (!('clientSafeSummary' in data) || isOptStr(data.clientSafeSummary, 4000)) &&
+        data.summaryApprovedForClient is bool &&
+        isBoundedStringList(data.keyDecisions, 15) &&
+        data.sharedWithClient is bool &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeetingInternalNote(data) {
+      return data.keys().hasAll(['meetingId', 'rawNotes', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['meetingId', 'rawNotes', 'internalSummary', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.meetingId) &&
+        isOptStr(data.rawNotes, 10000) &&
+        (!('internalSummary' in data) || isOptStr(data.internalSummary, 4000)) &&
+        isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'title', 'sourceType', 'createdByUid', 'status', 'priority',
+          'approvalStatus', 'sharedWithClient', 'milestoneProgress', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'description', 'clientId', 'clientName', 'clientEmail',
+          'sourceType', 'sourceId', 'assigneeUid', 'assigneeName', 'createdByUid',
+          'status', 'priority', 'dueDate', 'approvalStatus', 'sharedWithClient',
+          'milestoneProgress', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.title, 220) &&
+        (!('description' in data) || isOptStr(data.description, 2500)) &&
+        (!('clientId' in data) || isOptStr(data.clientId, 128)) &&
+        (!('clientName' in data) || isOptStr(data.clientName, 140)) &&
+        (!('clientEmail' in data) || isOptStr(data.clientEmail, 200)) &&
+        data.sourceType in ['manual', 'meeting', 'conversation', 'workflow', 'client_request'] &&
+        (!('sourceId' in data) || isOptStr(data.sourceId, 128)) &&
+        (!('assigneeUid' in data) || isOptStr(data.assigneeUid, 128)) &&
+        (!('assigneeName' in data) || isOptStr(data.assigneeName, 120)) &&
+        isValidId(data.createdByUid) &&
+        data.status in ['todo', 'in_progress', 'awaiting_approval', 'completed'] &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        (!('dueDate' in data) || isOptStr(data.dueDate, 40)) &&
+        data.approvalStatus in ['none', 'pending', 'approved', 'changes_requested'] &&
+        data.sharedWithClient is bool &&
+        data.milestoneProgress is int &&
+        data.milestoneProgress >= 0 &&
+        data.milestoneProgress <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'name', 'campaignFolder', 'status', 'sharedWithClient',
+          'uploadedByUid', 'uploadedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'campaignFolder', 'driveFileId', 'driveWebViewLink', 'mimeType',
+          'clientId', 'clientName', 'clientEmail', 'status', 'sharedWithClient',
+          'uploadedByUid', 'uploadedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.name, 220) &&
+        isNonEmptyStr(data.campaignFolder, 140) &&
+        (!('driveFileId' in data) || isOptStr(data.driveFileId, 180)) &&
+        (!('driveWebViewLink' in data) || isOptStr(data.driveWebViewLink, 500)) &&
+        (!('mimeType' in data) || isOptStr(data.mimeType, 120)) &&
+        (!('clientId' in data) || isOptStr(data.clientId, 128)) &&
+        (!('clientName' in data) || isOptStr(data.clientName, 140)) &&
+        (!('clientEmail' in data) || isOptStr(data.clientEmail, 200)) &&
+        data.status in ['uploaded', 'awaiting_client_approval', 'approved', 'missing_requested'] &&
+        data.sharedWithClient is bool &&
+        isValidId(data.uploadedByUid) &&
+        isNonEmptyStr(data.uploadedByName, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowRule(data) {
+      return data.keys().hasAll([
+          'name', 'triggerType', 'actionType', 'requiresHumanApproval',
+          'enabled', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'description', 'triggerType', 'conditionSummary', 'actionType',
+          'requiresHumanApproval', 'enabled', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.name, 160) &&
+        (!('description' in data) || isOptStr(data.description, 500)) &&
+        data.triggerType in ['new_inquiry', 'urgent_message', 'meeting_completed', 'document_requested', 'task_overdue'] &&
+        (!('conditionSummary' in data) || isOptStr(data.conditionSummary, 300)) &&
+        data.actionType in ['classify_and_route', 'create_followup_task', 'draft_reply_for_approval', 'auto_send_low_risk_ack', 'notify_manager'] &&
+        data.requiresHumanApproval is bool &&
+        data.enabled is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowRun(data) {
+      return data.keys().hasAll([
+          'workflowId', 'workflowName', 'status', 'summary', 'actorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workflowId', 'workflowName', 'targetClientName', 'status', 'summary', 'actorUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.workflowId) &&
+        isNonEmptyStr(data.workflowName, 160) &&
+        (!('targetClientName' in data) || isOptStr(data.targetClientName, 140)) &&
+        data.status in ['active', 'completed', 'failed', 'pending_approval'] &&
+        isNonEmptyStr(data.summary, 600) &&
+        isValidId(data.actorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorRole', 'action', 'resourceType', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action', 'resourceType', 'resourceId', 'details', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        isNonEmptyStr(data.actorEmail, 200) &&
+        isNonEmptyStr(data.actorRole, 40) &&
+        isNonEmptyStr(data.action, 120) &&
+        isNonEmptyStr(data.resourceType, 60) &&
+        (!('resourceId' in data) || isOptStr(data.resourceId, 128)) &&
+        isNonEmptyStr(data.details, 600) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientEmail', 'title', 'body', 'read', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['recipientEmail', 'title', 'body', 'linkView', 'read', 'createdByUid', 'createdAt']) &&
+        isNonEmptyStr(data.recipientEmail, 200) &&
+        isNonEmptyStr(data.title, 160) &&
+        isNonEmptyStr(data.body, 500) &&
+        (!('linkView' in data) || isOptStr(data.linkView, 60)) &&
+        data.read is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Startup Connection Health Check
+    // =========================================================================
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // Multi-Tenant Organization Collections
+    // =========================================================================
+    match /organizations/{orgId} {
+      allow get: if isVerified() && isValidId(orgId);
+      allow list: if false;
+      allow create: if isBootstrapSuperAdmin() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        isSuperAdmin(orgId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'planTier', 'sampleDataLoaded', 'whatsappDisplayNumber', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // 1. Internal Members & RBAC Directory (NEVER readable by external clients)
+      match /members/{memberUid} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(memberUid) && (
+          request.auth.uid == memberUid || isOrgMember(orgId)
+        );
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(memberUid) &&
+          isValidMember(incoming()) &&
+          incoming().uid == memberUid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdminOrAbove(orgId) ||
+            (isBootstrapSuperAdmin() && memberUid == request.auth.uid && incoming().role == 'super_admin')
+          );
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(memberUid) &&
+          isValidMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isAdminOrAbove(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'title', 'active', 'updatedAt'])) ||
+            (request.auth.uid == memberUid && isOrgMember(orgId) && incoming().role == existing().role && incoming().active == existing().active && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(memberUid) && isSuperAdmin(orgId) && memberUid != request.auth.uid;
+      }
+
+      // 2. Clients (External clients may ONLY read their own enabled profile)
+      match /clients/{clientId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(clientId) && (
+          isOrgMember(orgId) ||
+          (existing().portalEnabled == true && existing().portalEmail == userEmail())
+        );
+        allow list: if isVerified() && (
+          isOrgMember(orgId) ||
+          (existing().portalEnabled == true && existing().portalEmail == userEmail())
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(clientId) &&
+          isValidClient(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(clientId) &&
+          isValidClient(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          (
+            (isManagerOrAbove(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientCode', 'fullName', 'email', 'portalEmail', 'phone', 'whatsappNumber',
+              'whatsappOptIn', 'companyName', 'designation', 'category', 'assignedManagerUid',
+              'assignedManagerName', 'assignedManagerEmail', 'status', 'portalEnabled',
+              'tags', 'lastInteractionAt', 'updatedAt'
+            ])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'whatsappNumber', 'whatsappOptIn', 'designation', 'status',
+              'tags', 'lastInteractionAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(clientId) && isAdminOrAbove(orgId);
+      }
+
+      // 3. Confidential Client Notes (STRICTLY INTERNAL ONLY)
+      match /clientNotes/{noteId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(noteId) && isOrgMember(orgId);
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(noteId) &&
+          isValidClientNote(incoming()) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          exists(/databases/$(database)/documents/organizations/$(orgId)/clients/$(incoming().clientId));
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(noteId) &&
+          isValidClientNote(incoming()) &&
+          incoming().clientId == existing().clientId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          (existing().authorUid == request.auth.uid || isAdminOrAbove(orgId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(noteId) && isOrgMember(orgId) && (
+          existing().authorUid == request.auth.uid || isAdminOrAbove(orgId)
+        );
+      }
+
+      // 4. Unified Conversations (External clients ONLY access shared threads matching their verified email)
+      match /conversations/{conversationId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(conversationId) && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow list: if isVerified() && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(conversationId) &&
+          isValidConversation(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isOrgMember(orgId) ||
+            (incoming().channel == 'portal' && incoming().sharedWithClient == true && incoming().clientEmail == userEmail())
+          );
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(conversationId) &&
+          isValidConversation(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isOrgMember(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientId', 'clientName', 'clientEmail', 'companyName', 'subject', 'preview',
+              'assignedToUid', 'assignedToName', 'priority', 'status', 'unread', 'important',
+              'pendingAction', 'aiCategory', 'aiIntent', 'aiSuggestedNextStep',
+              'sharedWithClient', 'lastInteractionAt', 'updatedAt'
+            ])) ||
+            (existing().sharedWithClient == true &&
+              existing().clientEmail == userEmail() &&
+              incoming().status == 'waiting_team' &&
+              incoming().unread == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['preview', 'status', 'unread', 'lastInteractionAt', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(conversationId) && isAdminOrAbove(orgId);
+
+        // Messages Subcollection (Master Gate checks parent conversation)
+        match /messages/{messageId} {
+          allow get: if isVerified() && isValidId(orgId) && isValidId(conversationId) && isValidId(messageId) && (
+            isOrgMember(orgId) ||
+            (
+              existing().sharedWithClient == true &&
+              get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.sharedWithClient == true &&
+              get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.clientEmail == userEmail()
+            )
+          );
+          allow list: if isVerified() && isValidId(orgId) && isValidId(conversationId) && (
+            isOrgMember(orgId) ||
+            (
+              existing().sharedWithClient == true &&
+              get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.sharedWithClient == true &&
+              get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.clientEmail == userEmail()
+            )
+          );
+          allow create: if isVerified() &&
+            isValidId(orgId) &&
+            isValidId(conversationId) &&
+            isValidId(messageId) &&
+            isValidConversationMessage(incoming()) &&
+            incoming().authorUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)) &&
+            (
+              isOrgMember(orgId) ||
+              (
+                incoming().sharedWithClient == true &&
+                incoming().direction == 'inbound' &&
+                get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.sharedWithClient == true &&
+                get(/databases/$(database)/documents/organizations/$(orgId)/conversations/$(conversationId)).data.clientEmail == userEmail()
+              )
+            );
+          allow update, delete: if false;
+        }
+      }
+
+      // 5. Internal Conversation Notes (STRICTLY INTERNAL ONLY)
+      match /conversationNotes/{noteId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(noteId) && isOrgMember(orgId);
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(noteId) &&
+          isValidConversationNote(incoming()) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(noteId) && isOrgMember(orgId) && (
+          existing().authorUid == request.auth.uid || isAdminOrAbove(orgId)
+        );
+      }
+
+      // 6. Meetings (External clients ONLY read shared meetings matching their verified email)
+      match /meetings/{meetingId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(meetingId) && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow list: if isVerified() && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(meetingId) &&
+          isValidMeeting(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(meetingId) &&
+          isValidMeeting(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          (
+            (isAdminOrAbove(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'googleEventId', 'clientId', 'clientName', 'clientEmail', 'title', 'startAt', 'endAt',
+              'meetLink', 'agenda', 'attendees', 'status', 'prepRequired', 'clientSafeSummary',
+              'summaryApprovedForClient', 'keyDecisions', 'sharedWithClient', 'updatedAt'
+            ])) ||
+            (existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'startAt', 'endAt', 'meetLink', 'agenda', 'attendees', 'status',
+              'prepRequired', 'clientSafeSummary', 'summaryApprovedForClient',
+              'keyDecisions', 'sharedWithClient', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(meetingId) && isAdminOrAbove(orgId);
+      }
+
+      // 7. Meeting Internal Notes & Transcripts (STRICTLY INTERNAL ONLY)
+      match /meetingInternalNotes/{meetingId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(meetingId) && isOrgMember(orgId);
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(meetingId) &&
+          isValidMeetingInternalNote(incoming()) &&
+          incoming().meetingId == meetingId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(meetingId) &&
+          isValidMeetingInternalNote(incoming()) &&
+          incoming().meetingId == existing().meetingId &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['rawNotes', 'internalSummary', 'updatedByUid', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(meetingId) && isAdminOrAbove(orgId);
+      }
+
+      // 8. Tasks & Approval Workflows
+      match /tasks/{taskId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(taskId) && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow list: if isVerified() && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(taskId) &&
+          isValidTask(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(taskId) &&
+          isValidTask(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          (
+            // Tier 1: Manager/Admin/Super Admin can edit all mutable fields & override completed status
+            (isManagerOrAbove(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'clientId', 'clientName', 'clientEmail',
+              'assigneeUid', 'assigneeName', 'status', 'priority', 'dueDate',
+              'approvalStatus', 'sharedWithClient', 'milestoneProgress', 'updatedAt'
+            ])) ||
+            // Tier 2: Team Member can update progress/status on non-completed tasks (and cannot bypass pending approval)
+            (existing().status != 'completed' &&
+              !(existing().approvalStatus == 'pending' && incoming().status == 'completed') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'description', 'status', 'milestoneProgress', 'updatedAt'
+              ]))
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(taskId) && isManagerOrAbove(orgId);
+      }
+
+      // 9. Campaign Documents & Drive Links
+      match /documents/{docId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(docId) && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow list: if isVerified() && (
+          isOrgMember(orgId) ||
+          (existing().sharedWithClient == true && existing().clientEmail == userEmail())
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(docId) &&
+          isValidDocument(incoming()) &&
+          incoming().uploadedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isOrgMember(orgId) ||
+            (incoming().sharedWithClient == true && incoming().clientEmail == userEmail())
+          );
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(docId) &&
+          isValidDocument(incoming()) &&
+          incoming().uploadedByUid == existing().uploadedByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isOrgMember(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'campaignFolder', 'driveFileId', 'driveWebViewLink', 'mimeType',
+              'clientId', 'clientName', 'clientEmail', 'status', 'sharedWithClient', 'updatedAt'
+            ])) ||
+            // External clients may approve a shared document or fulfill a missing requested document
+            (existing().sharedWithClient == true && existing().clientEmail == userEmail() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driveWebViewLink', 'updatedAt']) &&
+              incoming().status in ['approved', 'uploaded'])
+          );
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(docId) && isAdminOrAbove(orgId);
+      }
+
+      // 10. AI Automation Workflow Rules (STRICTLY INTERNAL ONLY)
+      match /workflows/{workflowId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(workflowId) && isOrgMember(orgId);
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(workflowId) &&
+          isValidWorkflowRule(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAdminOrAbove(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(workflowId) &&
+          isValidWorkflowRule(incoming()) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isAdminOrAbove(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'triggerType', 'conditionSummary', 'actionType',
+            'requiresHumanApproval', 'enabled', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(workflowId) && isSuperAdmin(orgId);
+      }
+
+      // 11. Workflow Execution Runs (STRICTLY INTERNAL ONLY)
+      match /workflowRuns/{runId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(runId) && isOrgMember(orgId);
+        allow list: if isVerified() && isOrgMember(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(runId) &&
+          isValidWorkflowRun(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(runId) &&
+          isValidWorkflowRun(incoming()) &&
+          incoming().workflowId == existing().workflowId &&
+          incoming().actorUid == existing().actorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isManagerOrAbove(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // 12. Audit Logs (Append-only; readable ONLY by Admin / Super Admin)
+      match /auditLogs/{logId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(logId) && isAdminOrAbove(orgId);
+        allow list: if isVerified() && isAdminOrAbove(orgId);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(logId) &&
+          isValidAuditLog(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isOrgMember(orgId);
+        allow update, delete: if false;
+      }
+
+      // 13. Notifications (Recipient-scoped)
+      match /notifications/{notificationId} {
+        allow get: if isVerified() && isValidId(orgId) && isValidId(notificationId) && (
+          existing().recipientEmail == userEmail() || isAdminOrAbove(orgId)
+        );
+        allow list: if isVerified() && (
+          existing().recipientEmail == userEmail() || isAdminOrAbove(orgId)
+        );
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming()) &&
+          incoming().recipientEmail == existing().recipientEmail &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          existing().recipientEmail == userEmail() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isVerified() && isValidId(orgId) && isValidId(notificationId) && (
+          existing().recipientEmail == userEmail() || isAdminOrAbove(orgId)
+        );
+      }
+    }
+  }
+}
